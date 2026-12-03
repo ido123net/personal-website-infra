@@ -1,8 +1,8 @@
 # personal-website-infra
 
-Foundation for Ido's personal websites: one small Ubuntu server running K3s, with shared HTTP ingress, automatic TLS, a DNS record plan, and optional encrypted offsite control-plane backups. AWS is now the chosen cloud provider, including learning AWS infrastructure. Higayon and future applications keep their deployments in their own repositories.
+Foundation for Ido's personal websites: one small Ubuntu server running K3s, with shared HTTP ingress, automatic TLS, a DNS record plan, and optional encrypted offsite control-plane backups. The current deployment target is the personal Proxmox homelab; AWS remains a separate cloud learning path. Higayon and future applications keep their deployments in their own repositories.
 
-`idofrenkel.com` is registered, with `higayon.idofrenkel.com` planned for Higayon. No cloud server has been provisioned. The OVH order failed because of stock and was abandoned in favor of AWS on 2026-11-17. Start with [AWS account and CLI setup](docs/aws.md). The recommended learning path is EC2 in Frankfurt; its Terraform root has not been implemented yet. The bootstrap requires Ubuntu 24.04, at least 2 vCPUs/4 GB RAM, public IPv4 and no swap. Offsite backups remain disabled, so no backup bucket is required now.
+`idofrenkel.com` is registered, with `higayon.idofrenkel.com` planned for Higayon. Start with the [Proxmox homelab guide](terraform/proxmox/README.md) to find the host settings and provision a VM from a pinned Ubuntu image with Terraform. No manually prepared template is required. The bootstrap requires Ubuntu 24.04, at least 2 vCPUs/4 GB RAM and no swap. Public HTTPS additionally requires an internet access design. Offsite backups remain disabled, so no backup bucket is required now. [AWS account and CLI setup](docs/aws.md) documents the alternative cloud path. The historical OVH order failed because of stock and was abandoned; do not apply its root.
 
 ## Contents and ownership
 
@@ -12,7 +12,7 @@ Foundation for Ido's personal websites: one small Ubuntu server running K3s, wit
 | Root/subdomain DNS record plan | Requested application hostname and certificate reference |
 | Kubernetes control-plane backup/restore | PostgreSQL dumps and persistent-volume backups |
 
-The cloud Terraform root will create the AWS host/network; Ansible configures the host; Terraform in `terraform/` installs shared Helm releases in the cluster. These use separate Terraform roots/state files, also separate from Higayon's state. AWS will use a named CLI profile with temporary credentials. Terraform does not receive application secrets or buy a domain. `terraform/cloud/ovh` remains historical; do not apply it.
+Terraform in `terraform/proxmox/` creates the homelab VM; Ansible configures the host; Terraform in `terraform/` installs shared Helm releases in the cluster. These use separate Terraform roots/state files, also separate from Higayon's state. The alternative AWS root lives in `terraform/cloud/aws/`. Terraform does not receive application secrets or buy a domain. `terraform/cloud/ovh` remains historical; do not apply it.
 
 ## Local tools and checks
 
@@ -31,6 +31,12 @@ terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform fmt -check -recursive
 terraform -chdir=terraform validate
 terraform -chdir=terraform test
+terraform -chdir=terraform/proxmox init -backend=false
+terraform -chdir=terraform/proxmox validate
+terraform -chdir=terraform/proxmox test
+terraform -chdir=terraform/tunnel init -backend=false
+terraform -chdir=terraform/tunnel validate
+terraform -chdir=terraform/tunnel test
 terraform -chdir=terraform/cloud/ovh init -backend=false
 terraform -chdir=terraform/cloud/ovh validate
 terraform -chdir=terraform/cloud/ovh test
@@ -44,14 +50,15 @@ The restic restore drill runs when `restic` and `sqlite3` are on PATH; otherwise
 
 ## 1. Prepare and bootstrap the host
 
-Follow [AWS account and CLI setup](docs/aws.md) first. AWS Terraform provisioning is the next implementation step; do not create a server manually. The platform also works on an existing dedicated Ubuntu host. Confirm its SSH host-key fingerprint against the provider console and keep the console available during bootstrap. Do not open Kubernetes API or overlay ports publicly.
+Follow the [Proxmox homelab guide](terraform/proxmox/README.md) first for VM provisioning and inventory generation. The platform also works on an existing dedicated Ubuntu host or the separate AWS path. Confirm its SSH host-key fingerprint against the host console and keep the console available during bootstrap. Do not open Kubernetes API or overlay ports publicly.
 
 ```sh
-# For AWS, wait for the provisioning inventory output.
+# For Proxmox, generate the inventory as described in its guide.
 # For an existing host instead:
 # cp ansible/inventory.example.yml ansible/inventory.yml
 cp ansible/vars.example.yml ansible/local-vars.yml
 # Edit the ignored files: actual host/user, SSH public key and your admin CIDR.
+# On the homelab, use the SSH client's LAN/VPN source CIDR.
 uv run ansible-playbook ansible/bootstrap.yml -e @ansible/local-vars.yml
 ```
 
@@ -74,7 +81,17 @@ kubectl --context personal-platform get nodes
 
 This is cluster-admin access; the kubeconfig is mode 0600 and stays outside Git. No Kubernetes dashboard or publicly accessible admin endpoint is installed.
 
-## 3. Install shared HTTPS components
+## 3. Choose public access
+
+For the homelab, follow [Cloudflare Tunnel setup](docs/cloudflare-tunnel.md).
+The tunnel connects to Traefik over the cluster network and works with the
+guest's DHCP address, without router forwarding. The independent
+`terraform/tunnel/` root installs the connector from an existing Kubernetes
+Secret. Cloudflare handles browser-facing TLS; the two-record DNS plan uses
+proxied apex and wildcard CNAMEs. Unknown application hostnames return 404.
+This path does not require the public IPv4/HTTP-01 steps below.
+
+For a directly reachable public host, install the shared HTTPS components:
 
 ```sh
 cp terraform/example.tfvars terraform/local.tfvars
@@ -135,18 +152,38 @@ This is a single-node personal cluster. A node failure or upgrade takes applicat
 
 Versions and sources: K3s `v1.36.6+k3s1`, cert-manager `v1.21.3`, Helm Terraform provider `3.3.x` locked in `.terraform.lock.hcl`. Read the official [K3s configuration](https://docs.k3s.io/installation/configuration), [backup/restore](https://docs.k3s.io/datastore/backup-restore), [networking](https://docs.k3s.io/networking/networking-services), [cert-manager Helm installation](https://cert-manager.io/docs/installation/helm/), and [restic repositories](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html).
 
-## Private Higayon monitoring
+## Higayon monitoring
 
 Deploy the Higayon application module first. It owns the metrics service, dashboard
 ConfigMap, and existing Google runtime Secret in the `higayon` namespace.
-Set `monitoring_enabled = true` and `monitoring_owner_email` in your private platform
-tfvars, then plan and apply the platform module. The Helm release mounts the app's
-two dashboards and references only the two Google OAuth keys in the Secret.
+For the homelab, use the independent `terraform/monitoring` root. Copy
+`example.tfvars` to an ignored private tfvars file and set the kubeconfig path,
+hostname and owner email. This root installs monitoring without installing the
+public-IP/ACME platform configuration. The Helm release mounts the app's two
+dashboards and references only the two Google OAuth keys in `higayon-runtime`.
+Create the separate `grafana-runtime` Kubernetes Secret with a stable random
+`secret_key` before applying; keep its value outside Terraform and Git. The live
+homelab's private key file is `.secrets/grafana-secret-key` (mode 600).
+
+With the SSH API tunnel running:
+
+```bash
+terraform -chdir=terraform/monitoring init
+terraform -chdir=terraform/monitoring plan -var-file=local.tfvars -out=local.tfplan
+terraform -chdir=terraform/monitoring apply local.tfplan
+```
+
+Do not enable monitoring in both Terraform roots: they would manage the same
+Helm release. The older shared-platform root retains its optional
+`monitoring_enabled` configuration for deployments using public-IP ingress.
 
 Prometheus discovers app pods by DNS every 15 seconds. It scrapes every 15 seconds
 and retains up to 14 days or 2 GiB of persisted blocks, whichever comes first.
-Its 4 GiB volume leaves room for the write-ahead log and compaction. Grafana's
-provisioned dashboards are restored from the app ConfigMap on each restart.
+Its 4 GiB volume leaves room for the write-ahead log and compaction. The homelab
+also gives Grafana a 1 GiB persistent volume for its database and settings.
+Provisioned dashboards come from the app ConfigMap. Both images are pinned by
+version and digest in the chart values. These local volumes need backups to
+survive loss of the VM or its host.
 
 With the kubeconfig tunnel running, use
 `kubectl -n higayon port-forward svc/grafana 3300:3000` and open
@@ -154,6 +191,14 @@ With the kubeconfig tunnel running, use
 `http://localhost:3300/login/google` and `https://grafana.idofrenkel.com/login/google`
 to the OAuth client's authorized redirect URIs. Verify owner access to both
 dashboards and sign-in denial in a separate browser profile using a second Google
-account. After verification, enable `grafana_ingress_enabled`, apply, publish
-the Grafana A record to the node, and check the production TLS certificate.
-Prometheus and the metrics service have no ingress.
+account. Google authentication validates signed ID tokens and uses PKCE. Strict
+role mapping grants Admin only to the configured verified email; no basic login
+or anonymous access is enabled.
+
+For Cloudflare Tunnel, set `public_ingress = true` and
+`ingress_tls_enabled = false` in the standalone monitoring root and apply.
+Cloudflare provides public HTTPS; the existing wildcard CNAME already routes
+`grafana.idofrenkel.com` to the tunnel. No additional DNS record is needed.
+Keep the Higayon callback in the same OAuth client when adding Grafana's callback.
+Prometheus and the metrics service have no ingress. Full account sign-in and
+second-account denial still require browser verification after deployment.

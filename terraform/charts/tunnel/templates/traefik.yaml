@@ -1,0 +1,19 @@
+# K3s v1.36.6 ships Traefik chart v40: service.spec.type is intentional.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |
+    service:
+      spec:
+        type: ClusterIP
+    ports:
+      web:
+        forwardedHeaders:
+          insecure: false
+          trustedIPs:
+            {{- range .Values.trustedProxyCIDRs }}
+            - {{ . | quote }}
+            {{- end }}

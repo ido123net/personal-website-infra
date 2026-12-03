@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["hostname", "ownerEmail", "publicIngress", "ingressTLS", "runtimeSecret", "grafanaSecuritySecret", "grafanaPersistence", "grafanaImage", "prometheusImage"],
+  "properties": {
+    "hostname": {"type": "string", "minLength": 1},
+    "ownerEmail": {"type": "string", "pattern": "^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$"},
+    "publicIngress": {"type": "boolean"},
+    "ingressTLS": {"type": "boolean"},
+    "runtimeSecret": {"type": "string", "minLength": 1},
+    "grafanaSecuritySecret": {"type": "string"},
+    "grafanaPersistence": {
+      "type": "object",
+      "required": ["enabled", "size"],
+      "properties": {"enabled": {"type": "boolean"}, "size": {"type": "string", "pattern": "^[1-9][0-9]*Gi$"}},
+      "additionalProperties": false
+    },
+    "grafanaImage": {"type": "string", "pattern": "^grafana/grafana:[0-9.]+@sha256:[a-f0-9]{64}$"},
+    "prometheusImage": {"type": "string", "pattern": "^prom/prometheus:v[0-9.]+@sha256:[a-f0-9]{64}$"}
+  },
+  "additionalProperties": false
+}

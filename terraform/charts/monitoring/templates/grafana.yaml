@@ -26,6 +26,10 @@ spec:
           env:
             - {name: GF_SERVER_ROOT_URL, value: {{ ternary (printf "https://%s/" .Values.hostname) "http://localhost:3300/" .Values.publicIngress | quote }}}
             - {name: GF_SECURITY_COOKIE_SECURE, value: "true"}
+            {{- if .Values.grafanaSecuritySecret }}
+            - name: GF_SECURITY_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: {{ .Values.grafanaSecuritySecret }}, key: secret_key}}
+            {{- end }}
             - {name: GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION, value: "true"}
             - {name: GF_AUTH_BASIC_ENABLED, value: "false"}
             - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
@@ -34,6 +38,7 @@ spec:
             - {name: GF_AUTH_GOOGLE_ENABLED, value: "true"}
             - {name: GF_AUTH_GOOGLE_ALLOW_SIGN_UP, value: "true"}
             - {name: GF_AUTH_GOOGLE_SCOPES, value: "openid email profile"}
+            - {name: GF_AUTH_GOOGLE_USE_PKCE, value: "true"}
             - {name: GF_AUTH_GOOGLE_VALIDATE_ID_TOKEN, value: "true"}
             - {name: GF_AUTH_GOOGLE_JWK_SET_URL, value: "https://www.googleapis.com/oauth2/v3/certs"}
             - {name: GF_AUTH_GOOGLE_SKIP_ORG_ROLE_SYNC, value: "false"}
@@ -45,10 +50,17 @@ spec:
             - name: GF_AUTH_GOOGLE_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: {{ .Values.runtimeSecret }}, key: GOOGLE_CLIENT_SECRET}}
           volumeMounts:
+            {{- if .Values.grafanaPersistence.enabled }}
+            - {name: grafana-data, mountPath: /var/lib/grafana}
+            {{- end }}
             - {name: datasources, mountPath: /etc/grafana/provisioning/datasources, readOnly: true}
             - {name: providers, mountPath: /etc/grafana/provisioning/dashboards, readOnly: true}
             - {name: dashboards, mountPath: /var/lib/higayon-dashboards, readOnly: true}
       volumes:
+        {{- if .Values.grafanaPersistence.enabled }}
+        - name: grafana-data
+          persistentVolumeClaim: {claimName: grafana-data}
+        {{- end }}
         - name: datasources
           configMap: {name: monitoring-config, items: [{key: datasource.yaml, path: datasource.yaml}]}
         - name: providers
@@ -70,12 +82,18 @@ kind: Ingress
 metadata:
   name: grafana
   annotations:
+    {{- if .Values.ingressTLS }}
     cert-manager.io/cluster-issuer: letsencrypt-production
+    {{- else }}
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    {{- end }}
 spec:
   ingressClassName: traefik
+  {{- if .Values.ingressTLS }}
   tls:
     - hosts: [{{ .Values.hostname }}]
       secretName: grafana-tls
+  {{- end }}
   rules:
     - host: {{ .Values.hostname }}
       http:
@@ -84,4 +102,16 @@ spec:
             pathType: Prefix
             backend:
               service: {name: grafana, port: {number: 3000}}
+{{- end }}
+{{- if .Values.grafanaPersistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.grafanaPersistence.size }}
 {{- end }}

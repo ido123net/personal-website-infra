@@ -17,7 +17,7 @@ variable "domain" {
 }
 variable "server_ipv4" {
   type        = string
-  description = "Public IPv4 of your existing VPS, for the DNS record plan."
+  description = "Public ingress IPv4 for the DNS record plan; for a homelab use the router's public IP, not the VM's LAN IP."
   validation {
     condition     = can(cidrnetmask("${var.server_ipv4}/32"))
     error_message = "Use an IPv4 address, not a hostname or CIDR."
