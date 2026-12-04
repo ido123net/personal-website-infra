@@ -110,6 +110,38 @@ ID-token signature validation is enabled. Full owner sign-in and second-account
 denial have not been tested in a browser; callback generation alone does not
 prove Google account authorization completes.
 
+## Home-only Proxmox HTTPS — 2026-12-03
+
+The owner selected LAN-only management at
+`https://proxmox.idofrenkel.com:8006`. An explicit unproxied A record points to
+the private hypervisor address and overrides the website wildcard. Cloudflare
+and Google DNS, plus the workstation resolver, return the private address.
+No Proxmox route to the hypervisor was added to Cloudflare Tunnel, and no router
+port forwarding was configured.
+
+The owner supplied the hypervisor's SSH fingerprint from its root console;
+the scanned ED25519 key matched before it was pinned. Temporary key-based root
+access was restricted to the workstation's LAN source, with a two-hour expiry.
+After verification, its single temporary key entry was removed while preserving
+all other entries. A new SSH attempt confirms that key no longer authenticates
+to the hypervisor.
+The existing VM provisioning token's privileges were left unchanged.
+
+Proxmox's native ACME account `personal-home` and Cloudflare DNS plugin
+`personal-cloudflare` issued the Let's Encrypt certificate. The supported
+custom pveproxy certificate is valid for the management hostname and expires
+2027-03-03. System CA and hostname verification pass with TLS 1.3; the actual
+login page returns HTTP 200. The internal cluster CA/certificate were preserved.
+The existing API token authenticates successfully over the new hostname, and a
+Proxmox Terraform refresh/plan through that endpoint reports no changes.
+
+The DNS verification token is stored in Proxmox's protected plugin file outside
+Terraform and Git. Native node ACME settings, certificate installation and the
+daily renewal timer were checked. The certificate's renewal workflow is
+configured; a future scheduled renewal has not yet occurred. The validation
+TXT record was removed after successful issuance. Higayon and Grafana public
+HTTPS health checks still pass after the management certificate change.
+
 ## Local checks
 
 - All 22 mocked infrastructure Terraform tests pass: shared platform (5),
