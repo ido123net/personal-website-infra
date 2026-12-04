@@ -87,3 +87,11 @@ permissions on that template instead.
 
 Follow the [VM guide](../terraform/proxmox/README.md) for deployment. The VM can
 start with DHCP; router address reservation can wait until public access.
+
+## Home-only trusted HTTPS
+
+The current browser/API hostname uses a publicly trusted certificate on the
+private LAN. See [home-only Proxmox HTTPS](proxmox-home-https.md) for the DNS
+record, native certificate renewal and updated provider endpoint. The original
+cluster CA remains useful for bootstrap, but an API client using the new
+certificate should use the hostname and standard system CA trust.

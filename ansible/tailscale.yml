@@ -1,0 +1,97 @@
+---
+- name: Prepare a private Tailscale connection for GitHub deployments
+  hosts: platform
+  become: true
+  gather_facts: true
+  vars:
+    tailscale_version: "1.104.4"
+    tailscale_sha256: "624ea093d47d62cf56f17b8332d74b8decda4a1faa610ebc60a1de334b2b3dc9"
+    tailscale_directory: "/usr/local/lib/personal-platform/tailscale-{{ tailscale_version }}"
+  pre_tasks:
+    - name: Check the platform supported by this pinned archive
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.system == 'Linux'
+          - ansible_facts.architecture == 'x86_64'
+        fail_msg: "This checksum pins the Linux amd64 Tailscale archive."
+  tasks:
+    - name: Create the versioned binary directory
+      ansible.builtin.file:
+        path: "{{ tailscale_directory }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Download the pinned archive
+      ansible.builtin.get_url:
+        url: "https://pkgs.tailscale.com/stable/tailscale_{{ tailscale_version }}_amd64.tgz"
+        dest: "{{ tailscale_directory }}/archive.tgz"
+        checksum: "sha256:{{ tailscale_sha256 }}"
+        owner: root
+        group: root
+        mode: "0644"
+    - name: Unpack the verified binaries
+      ansible.builtin.unarchive:
+        src: "{{ tailscale_directory }}/archive.tgz"
+        dest: "{{ tailscale_directory }}"
+        remote_src: true
+        creates: "{{ tailscale_directory }}/tailscale_{{ tailscale_version }}_amd64/tailscaled"
+        owner: root
+        group: root
+    - name: Install the Tailscale client
+      ansible.builtin.copy:
+        src: "{{ tailscale_directory }}/tailscale_{{ tailscale_version }}_amd64/tailscale"
+        dest: /usr/local/bin/tailscale
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Install the Tailscale daemon
+      ansible.builtin.copy:
+        src: "{{ tailscale_directory }}/tailscale_{{ tailscale_version }}_amd64/tailscaled"
+        dest: /usr/local/sbin/tailscaled
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart Tailscale
+    - name: Install the Tailscale system service
+      ansible.builtin.copy:
+        src: ../systemd/tailscaled.service
+        dest: /etc/systemd/system/tailscaled.service
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart Tailscale
+    - name: Allow only the Kubernetes API on the Tailscale interface
+      ansible.builtin.command:
+        argv:
+          - ufw
+          - allow
+          - in
+          - "on"
+          - tailscale0
+          - from
+          - 100.64.0.0/10
+          - to
+          - any
+          - port
+          - "6443"
+          - proto
+          - tcp
+          - comment
+          - GitHub deployment over Tailscale
+      register: tailscale_firewall
+      changed_when: "'Skipping' not in tailscale_firewall.stdout"
+    - name: Enable and start Tailscale without registering a device
+      ansible.builtin.systemd_service:
+        name: tailscaled.service
+        enabled: true
+        state: started
+        daemon_reload: true
+  handlers:
+    - name: Restart Tailscale
+      ansible.builtin.systemd_service:
+        name: tailscaled.service
+        state: restarted
+        daemon_reload: true

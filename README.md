@@ -52,6 +52,10 @@ The restic restore drill runs when `restic` and `sqlite3` are on PATH; otherwise
 
 Follow the [Proxmox homelab guide](terraform/proxmox/README.md) first for VM provisioning and inventory generation. The platform also works on an existing dedicated Ubuntu host or the separate AWS path. Confirm its SSH host-key fingerprint against the host console and keep the console available during bootstrap. Do not open Kubernetes API or overlay ports publicly.
 
+The hypervisor's management interface uses separate [home-only trusted HTTPS](docs/proxmox-home-https.md), independent of the website VM and tunnel.
+
+For private GitHub deployments, the optional [Tailscale connection](docs/tailscale-deploy.md) adds access to the VM's Kubernetes API without router forwarding. Application workflow and Kubernetes permissions remain in the application repository.
+
 ```sh
 # For Proxmox, generate the inventory as described in its guide.
 # For an existing host instead:
